@@ -26,8 +26,9 @@ def main():
         config, workspace = root / 'config', root / 'workspace'
         config.mkdir(); workspace.mkdir()
         os.chmod(root, 0o755)
-        test_uid = int(os.environ.get('TEST_PUID', str(os.getuid() or 1000)))
-        test_gid = int(os.environ.get('TEST_PGID', str(os.getgid() or 1000)))
+        # Root-run tests use the image's codex IDs, avoiding the base node user.
+        test_uid = int(os.environ.get('TEST_PUID', str(os.getuid() or 1100)))
+        test_gid = int(os.environ.get('TEST_PGID', str(os.getgid() or 1100)))
         if os.getuid() == 0:
             os.chown(workspace, test_uid, test_gid)
         run('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(root / 'client'))
@@ -113,6 +114,31 @@ def main():
             assert token not in json.dumps(status)
             assert status['memory_used'] > 0 and status['memory_limit'] <= 512 * 1024 * 1024
             host_key = run('docker', 'exec', name, 'ssh-keygen', '-lf', '/config/ssh/ssh_host_ed25519_key.pub')
+            # Outbound SSH credentials and global agent instructions must also
+            # survive replacement. Use only a disposable key and loopback host.
+            server_public_key = run('docker', 'exec', name, 'cat', '/config/ssh/ssh_host_ed25519_key.pub')
+            outbound_public_key = run('docker', 'exec', '--user', 'codex',
+                                      '-e', 'HOME=/home/codex', name, 'python3', '-c', '''
+import subprocess, sys
+from pathlib import Path
+home = Path.home()
+key = home / '.ssh/outbound_test'
+subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(key)], check=True)
+config = home / '.ssh/config'
+config.write_text('Host persisted-test\\n  HostName 127.0.0.1\\n  User codex\\n'
+                  '  IdentityFile ~/.ssh/outbound_test\\n  IdentitiesOnly yes\\n'
+                  '  BatchMode yes\\n  StrictHostKeyChecking yes\\n  ConnectTimeout 5\\n')
+config.chmod(0o600)
+known = home / '.ssh/known_hosts'
+known.write_text('127.0.0.1 ' + sys.argv[1] + '\\n')
+known.chmod(0o600)
+(home / '.codex/AGENTS.md').write_text('Persistent outbound SSH alias: persisted-test\\n')
+print(key.with_suffix('.pub').read_text().strip())
+''', server_public_key)
+            run('docker', 'exec', name, 'python3', '-c',
+                'import sys; from pathlib import Path; '
+                'p=Path("/config/authorized_keys"); '
+                'p.write_text(p.read_text().rstrip()+"\\n"+sys.argv[1]+"\\n")', outbound_public_key)
             run('docker', 'stop', '-t', '10', name)
             process.wait(timeout=10); process = None
             run('docker', 'rm', name)
@@ -121,11 +147,17 @@ def main():
             assert run('docker', 'exec', name, 'ssh-keygen', '-lf', '/config/ssh/ssh_host_ed25519_key.pub') == host_key
             assert run('docker', 'exec', name, 'cat', '/config/dashboard.token') == token
             run('docker', 'exec', name, 'test', '-f', '/workspace/persistence-test')
+            assert run('docker', 'exec', '--user', 'codex', '-e', 'HOME=/home/codex',
+                       name, 'ssh', 'persisted-test', 'id -un') == 'codex'
+            assert run('docker', 'exec', '--user', 'codex', name, 'cat',
+                       '/home/codex/.codex/AGENTS.md') == 'Persistent outbound SSH alias: persisted-test'
             mobile_status = json.loads(run(*ssh, 'codex-mobile status'))
             assert mobile_status['enabled'] is False
-            print('PASS: SSH, Codex app-server handshake, mobile opt-in/protocol/privacy, root denial, private dashboard, active connections, resource limits and persistent state.')
-        except Exception:
+            print('PASS: SSH, Codex app-server handshake, mobile opt-in/protocol/privacy, root denial, private dashboard, active connections, resource limits, persistent outbound SSH and agent instructions.')
+        except Exception as error:
             # Test containers contain only disposable, generated credentials.
+            if isinstance(error, subprocess.CalledProcessError):
+                print(error.stderr, file=sys.stderr)
             diagnostic = subprocess.run(['docker', 'logs', '--tail', '40', name],
                                         capture_output=True, text=True, timeout=10)
             print(diagnostic.stdout + diagnostic.stderr, file=sys.stderr)

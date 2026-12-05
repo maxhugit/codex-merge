@@ -134,6 +134,46 @@ SSH terminals and mobile/desktop chats are different interfaces; pairing does
 not mirror an interactive terminal session. See the [official CLI Remote
 reference](https://learn.chatgpt.com/docs/cli/reference#codex-remote-control).
 
+### Outbound SSH to your servers
+
+Generate a separate key for each destination **inside the container as `codex`**:
+
+```sh
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_myserver -C codex-merge:myserver
+```
+
+Install only its `.pub` on the destination server, preserving existing authorized
+keys. For unattended access, leave the passphrase empty; keep the private key in
+the persistent home. Add an alias to `/home/codex/.ssh/config`:
+
+```sshconfig
+Host myserver
+  HostName server.example.com
+  User debian
+  IdentityFile ~/.ssh/id_ed25519_myserver
+  IdentitiesOnly yes
+  BatchMode yes
+  StrictHostKeyChecking yes
+  ConnectTimeout 10
+  ServerAliveInterval 30
+```
+
+Verify the destination's public host key through an existing trusted connection,
+then put it in `~/.ssh/known_hosts`. Use mode `0700` for `.ssh` and `0600` for
+private keys and SSH configuration. Test with `ssh myserver 'hostname; id -un'`.
+
+Declare the alias, destination user and permitted use in the persistent global
+Codex instructions at `/home/codex/.codex/AGENTS.md`, so new tasks know which
+connection to use. Keep private keys and server-specific configuration out of
+this public repository.
+
+The home directory maps to `/config/home`: outbound keys, host trust, aliases
+and instructions survive updates when the same `/config` mount is retained.
+Also persist `authorized_keys` on each destination. On Unraid, verify that root's
+file resolves into `/boot/config/ssh/root/authorized_keys`. Updates interrupt
+active SSH commands; fresh connections reuse the saved keys. Revoking a key or
+changing a server's host key still requires updating the configuration.
+
 ## Status dashboard
 
 Open `http://YOUR_NAS_LAN_IP:8186`. Retrieve its generated password on the NAS:
@@ -196,7 +236,8 @@ container from automatic updates while investigating the issue.
 | `/config/authorized_keys` | Allowed public client keys | root |
 | `/config/ssh/` | SSH server private identity | root, mode 0700 |
 | `/config/dashboard.token` | Dashboard password | root, mode 0600 |
-| `/config/home/.codex/` | Codex configuration, login and conversations | codex, mode 0700 |
+| `/config/home/.codex/` | Codex configuration, login, conversations and global `AGENTS.md` | codex, mode 0700 |
+| `/config/home/.ssh/` | Outbound private keys, SSH aliases and trusted host keys | codex, mode 0700 |
 | `/workspace` | Projects | configured PUID/PGID |
 
 Back up the two NAS directories privately. Never commit them, include them in
