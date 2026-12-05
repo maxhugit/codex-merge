@@ -100,6 +100,7 @@ def main():
                     break
                 time.sleep(1)
             assert status['sessions'], 'Noninteractive SSH must appear in the dashboard'
+            assert all(session['remote'] != 'Origine indisponible' for session in status['sessions'])
             assert not status['codex_authenticated'], 'No production Codex login belongs in the image'
             assert token not in json.dumps(status)
             assert status['memory_used'] > 0 and status['memory_limit'] <= 512 * 1024 * 1024

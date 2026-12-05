@@ -90,6 +90,13 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(supervisor.ssh_sessions(rows, sockets), [
             {'id': 11, 'user': 'codex', 'remote': '192.0.2.10:42300', 'terminal': 'notty', 'seconds': 48}])
 
+    def test_peer_when_docker_hides_socket_processes(self):
+        rows = [(10, 1, 50, 'sshd: codex [priv]'), (11, 10, 48, 'sshd: codex@notty'),
+                (12, 11, 45, 'node /usr/local/bin/codex app-server')]
+        sockets = 'ESTAB 0 0 172.17.0.2:22 192.0.2.10:42300'
+        sessions = supervisor.ssh_sessions(rows, sockets, {'12': '192.0.2.10:42300'})
+        self.assertEqual(sessions[0]['remote'], '192.0.2.10:42300')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -39,7 +39,7 @@ def process_rows():
     return rows
 
 
-def ssh_sessions(rows, sockets):
+def ssh_sessions(rows, sockets, environment_peers=None):
     peers = {}
     for line in sockets.splitlines():
         fields = line.split()
@@ -53,7 +53,21 @@ def ssh_sessions(rows, sockets):
         if not match:
             continue
         peer = peers.get(pid) or peers.get(parent) or peers.get(parents.get(parent))
-        sessions.append({'id': pid, 'user': 'codex', 'remote': peer or 'Connexion locale',
+        if not peer:
+            # Docker's default capabilities can hide sshd socket PIDs from ss.
+            # An exec child still inherits SSH_CONNECTION; read it as codex, not root.
+            for child, remote in (environment_peers or {}).items():
+                ancestor = int(child)
+                for _ in range(32):
+                    if ancestor == pid:
+                        peer = remote
+                        break
+                    ancestor = parents.get(ancestor, 0)
+                    if not ancestor:
+                        break
+                if peer:
+                    break
+        sessions.append({'id': pid, 'user': 'codex', 'remote': peer or 'Origine indisponible',
                          'terminal': match.group(1), 'seconds': elapsed})
     return sessions
 
@@ -134,13 +148,18 @@ def main():
             sockets = command(['ss', '-Htnp', 'state', 'established', '( sport = :22 )']).stdout
             # With an explicit state filter ss omits the state column. Normalize for the parser.
             sockets = '\n'.join('ESTAB ' + line for line in sockets.splitlines())
+            try:
+                result = command(['gosu', 'codex', 'python3', '-I', '/opt/codex-merge/connection_peers.py'])
+                environment_peers = json.loads(result.stdout) if result.returncode == 0 else {}
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                environment_peers = {}
             status = {'healthy': ssh_ok and bool(version), 'ssh': ssh_ok,
                       'codex_version': version, 'codex_authenticated': authenticated,
                       'app_servers': sum(bool(re.search(r'(?:^|/)codex(?:\s|$).*\bapp-server\b', args))
                                          for _, _, _, args in rows),
                       'hostname': socket.gethostname(), 'uptime': int(time.monotonic() - started),
                       'updated_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                      'build': build, 'sessions': ssh_sessions(rows, sockets), **metrics.sample()}
+                      'build': build, 'sessions': ssh_sessions(rows, sockets, environment_peers), **metrics.sample()}
             write_status(status)
             for _ in range(10):
                 if stopping:
