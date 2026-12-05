@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import subprocess
 from unittest.mock import patch
 
 CONTAINER = Path(os.environ.get('CODEX_MERGE_CONTAINER_DIR',
@@ -17,6 +18,14 @@ spec.loader.exec_module(mobile)
 
 
 class MobileSettingsTest(unittest.TestCase):
+    def test_cold_boot_without_control_socket_starts_official_server(self):
+        responses = [subprocess.CompletedProcess([], 1, '', 'Socket does not exist'),
+                     subprocess.CompletedProcess([], 0, '{"status":"connected"}', '')]
+        with patch.object(mobile.subprocess, 'run', side_effect=responses) as run:
+            self.assertEqual(mobile.ensure_remote()['status'], 'connected')
+        self.assertEqual(run.call_args_list[1].args[0],
+                         ['codex', 'remote-control', 'start', '--json'])
+
     def test_pair_prints_only_manual_code_and_expiry(self):
         parser = unittest.mock.Mock()
         output = io.StringIO()

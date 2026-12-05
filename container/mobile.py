@@ -54,9 +54,11 @@ def enabled():
     return read_json(SETTINGS).get('enabled') is True
 
 
-def codex(*args, timeout=90):
+def codex(*args, timeout=90, missing_ok=False):
     result = subprocess.run(['codex', *args], capture_output=True, text=True, timeout=timeout)
     if result.returncode:
+        if missing_ok:
+            return {}
         # CLI failures can include account details: leave raw diagnostics private.
         raise RuntimeError('Codex command failed: ' + ' '.join(args))
     return json.loads(result.stdout)
@@ -96,7 +98,7 @@ async def remote_request(socket_path, method):
 
 
 def ensure_remote():
-    info = codex('app-server', 'daemon', 'version', timeout=20)
+    info = codex('app-server', 'daemon', 'version', timeout=20, missing_ok=True)
     if info.get('status') != 'running':
         # On a fresh container there is no SSH-launched server to adopt.
         # Use the official lifecycle and persistent Codex installation.
@@ -108,7 +110,7 @@ def ensure_remote():
 
 
 def disable_remote():
-    info = codex('app-server', 'daemon', 'version', timeout=20)
+    info = codex('app-server', 'daemon', 'version', timeout=20, missing_ok=True)
     if info.get('status') == 'running' and not info.get('backend'):
         return asyncio.run(remote_request(info['socketPath'], 'remoteControl/disable'))
     # Also turn off native restoration on a managed daemon. This explicit
