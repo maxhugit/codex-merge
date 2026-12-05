@@ -1,0 +1,174 @@
+# Codex Merge
+
+An always-on home for Codex CLI: connect from the official desktop app over SSH,
+or use an SSH terminal on your phone. A small private dashboard shows service
+health, authenticated SSH sessions, Codex sign-in state and container resources.
+
+## What runs
+
+- Official `@openai/codex`, pinned to the current stable release at image build time.
+- Debian Bookworm, Node.js 24, OpenSSH, Git and tmux.
+- A read-only dashboard in French, built with Python's standard library.
+- Public-key-only SSH as `codex`; root and password SSH logins are disabled.
+- A separate unprivileged HTTP process. Codex credentials are never sent to it.
+- Persistent `/config` and `/workspace`; no privileged mode or Docker socket.
+
+## Install on Unraid
+
+The published image targets **linux/amd64**, as used by Unraid. Use LAN or VPN
+access for SSH and the dashboard. The container is an execution environment:
+Codex can modify files accessible to its `codex` account. Only mount the projects
+you want it to access. The default Codex configuration uses Docker as its sandbox
+boundary because nested Linux sandboxes require additional host configuration.
+
+Create a dedicated client key on your computer, if needed:
+
+```sh
+ssh-keygen -t ed25519 -f ~/.ssh/codex_merge -C codex-merge
+```
+
+Copy **only the `.pub` file** to the NAS. Keep the private key on your computer.
+Run the reviewed installer as root on Unraid, replacing the example address:
+
+```sh
+bash scripts/install-unraid.sh --bind 192.0.2.10 --authorized-keys /path/to/authorized_keys
+```
+
+The installer creates a DockerMan-managed container and a persistent template,
+then enables autostart. If CA Auto Update is already configured, it adds only
+`codex-merge` to the selected containers; it does not change the existing update
+schedule or enable updates for other applications.
+
+Defaults: **SSH 2222**, **dashboard 8186**, **4 CPU cores**, **4 GiB RAM**.
+The ports are bound to the specified LAN address. The installer refuses to
+replace an existing container or overwrite an existing authorized-keys file.
+
+Alternatively, use `compose.yaml` with Docker Compose installed. Copy
+`.env.example` to `.env` on the NAS, set your LAN address, create the directories,
+place your public keys in `CONFIG_PATH/authorized_keys`, and run
+`docker compose up -d`. A Compose-managed deployment needs its own update
+procedure; the DockerMan installer is recommended for CA Auto Update.
+
+## Connect
+
+Add this alias on your Mac (`~/.ssh/config`):
+
+```sshconfig
+Host codex-merge
+  HostName 192.0.2.10
+  Port 2222
+  User codex
+  IdentityFile ~/.ssh/codex_merge
+  IdentitiesOnly yes
+  ServerAliveInterval 30
+```
+
+Sign in once, directly on the NAS environment:
+
+```sh
+ssh -t codex-merge 'codex login --device-auth'
+```
+
+Then add `codex-merge` in the desktop app's **Settings → Connections → SSH**
+and select a folder under `/workspace`. The remote `codex` executable is on
+the login shell's PATH.
+
+On a phone, use an SSH client to the same host and port. For a terminal session
+that survives disconnects:
+
+```sh
+tmux new-session -A -s codex
+codex
+```
+
+SSH terminal sessions and desktop app chats are different interfaces; this
+project does not promise that mobile ChatGPT automatically discovers this host
+or shares a live terminal session with the desktop app.
+
+## Status dashboard
+
+Open `http://YOUR_NAS_LAN_IP:8186`. Retrieve its generated password on the NAS:
+
+```sh
+docker exec codex-merge cat /config/dashboard.token
+```
+
+The password is never printed in container logs. It authenticates only the
+status page, and is unrelated to your SSH key or ChatGPT account. Cookies are
+HttpOnly and SameSite=Strict, login is rate-limited, and the page offers no shell,
+file browsing or administration endpoints. Use a VPN, HTTPS reverse proxy or
+an SSH tunnel on an untrusted network. When serving behind HTTPS, set
+`DASHBOARD_SECURE_COOKIE=true`.
+
+The page updates every five seconds. It shows authenticated SSH channels,
+including noninteractive desktop connections; it does not count unauthenticated
+TCP connections. CPU and memory refer to the **container**, and disk capacity
+refers to the filesystem backing `/workspace`. A logged-out Codex account is
+shown as requiring sign-in, not as a server failure.
+
+`GET /healthz` is public but returns only `ok` or `unavailable`. Detailed status
+requires authentication. Stale collector data makes the health check fail.
+
+## Automated image updates
+
+GitHub Actions runs on main pushes, manually, and daily at **03:23 UTC**:
+
+1. Resolve the latest stable Codex release from the official npm package.
+2. Run authentication and session-tracking tests.
+3. Rebuild with a fresh base image and fresh Debian packages.
+4. Test actual SSH login, root denial, dashboard authentication, connection
+   tracking, resource limits and persistence across container replacement.
+5. Publish the exact tested image to `ghcr.io/maxhugit/codex-merge:latest` and
+   `codex-VERSION-build-RUN_NUMBER`. Failed builds never replace `latest`.
+
+The built-in GitHub `GITHUB_TOKEN` publishes the image; no NAS credentials or
+personal access token are needed in this repository. On first publication,
+check that the GHCR package visibility is **public**, so Unraid can pull without
+registry credentials. Image visibility is separate from repository visibility.
+
+Configure **CA Auto Update** on Unraid to check after the build window, with
+`codex-merge` selected. Updates stop and recreate the container: active tasks are
+interrupted, while durable conversation history and projects survive. tmux does
+not survive container replacement. Update during an idle period.
+
+GitHub may disable scheduled workflows in public repositories after 60 days
+without repository activity. Check Actions periodically and re-enable the
+schedule if GitHub disables it. Dependabot proposes action/base-image updates;
+those proposals still need review and merging.
+
+For rollback, change the image in DockerMan to an earlier immutable
+`codex-VERSION-build-RUN_NUMBER` tag and apply it. Temporarily exclude this
+container from automatic updates while investigating the issue.
+
+## Persistent state and secrets
+
+| Path | Purpose | Owner |
+| --- | --- | --- |
+| `/config/authorized_keys` | Allowed public client keys | root |
+| `/config/ssh/` | SSH server private identity | root, mode 0700 |
+| `/config/dashboard.token` | Dashboard password | root, mode 0600 |
+| `/config/home/.codex/` | Codex configuration, login and conversations | codex, mode 0700 |
+| `/workspace` | Projects | configured PUID/PGID |
+
+Back up the two NAS directories privately. Never commit them, include them in
+a Docker build context, upload them as CI artifacts, or print their contents in
+public issues. The Docker context uses an allowlist and contains only the
+Dockerfile and `container/`. SSH host keys are created at first boot, never at
+image build time. Restart the container after updating `authorized_keys` or
+rotating `dashboard.token`.
+
+## Local development
+
+```sh
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+docker build --build-arg CODEX_VERSION=YOUR_STABLE_VERSION -t codex-merge:test .
+python3 tests/smoke.py codex-merge:test
+```
+
+No production credentials or model calls are needed for tests. The dashboard
+uses no frontend framework, CDN or external analytics.
+
+## License
+
+MIT for this project. Bundled tools retain their respective licenses. This is
+an independent deployment project, not an official OpenAI product.

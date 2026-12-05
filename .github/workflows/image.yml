@@ -1,0 +1,67 @@
+name: Build, test and publish
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Resolve stable Codex release
+        id: version
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          with urllib.request.urlopen('https://registry.npmjs.org/@openai/codex/latest', timeout=30) as r:
+              version = json.load(r)['version']
+          assert re.fullmatch(r'\d+\.\d+\.\d+', version), 'Expected a stable Codex version'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write('codex=' + version + '\n')
+          PY
+      - name: Unit and authentication tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Build fresh image
+        env:
+          CODEX_VERSION: ${{ steps.version.outputs.codex }}
+        run: |
+          docker build --pull --no-cache \
+            --build-arg CODEX_VERSION="$CODEX_VERSION" \
+            --build-arg VCS_REF="$GITHUB_SHA" \
+            --build-arg BUILD_DATE="$(date -u +%FT%TZ)" \
+            -t codex-merge:test .
+      - name: Integration tests with real SSH
+        run: python3 tests/smoke.py codex-merge:test
+      - name: Authenticate to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish tested image
+        if: github.event_name != 'pull_request'
+        env:
+          CODEX_VERSION: ${{ steps.version.outputs.codex }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          VERSION="codex-${CODEX_VERSION}-build-${GITHUB_RUN_NUMBER}"
+          docker tag codex-merge:test "$IMAGE:$VERSION"
+          docker push "$IMAGE:$VERSION"
+          docker tag codex-merge:test "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          echo "Published $IMAGE:$VERSION" >> "$GITHUB_STEP_SUMMARY"

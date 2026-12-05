@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Codex Merge · État du serveur</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><a class="brand" href="/" aria-label="Codex Merge, accueil"><span class="mark">m<span>_</span></span><span>codex<span class="brand-light">merge</span></span></a><span class="eyebrow">SERVER STATUS</span></header>
+    <section id="login" class="login panel" hidden>
+      <span class="eyebrow">TON ESPACE, TOUJOURS DISPONIBLE</span>
+      <h1>Un œil sur<br>ton serveur.</h1>
+      <p>Connecte-toi pour voir les sessions SSH et l’état de Codex Merge.</p>
+      <form id="login-form"><label for="password">Mot de passe de supervision</label><div class="login-fields"><input id="password" name="password" type="password" autocomplete="current-password" required><button type="submit">Se connecter</button></div><p id="login-error" role="alert"></p></form>
+      <p class="hint">Le mot de passe est conservé sur le NAS dans <code>/config/dashboard.token</code>.</p>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="intro"><div><span class="eyebrow">VUE D’ENSEMBLE</span><h1>Prêt à travailler.</h1><p id="summary" role="status">Vérification des services…</p></div><div class="live"><span class="dot" id="live-dot"></span><span id="live-label">En direct</span><button class="quiet" id="logout" type="button">Déconnexion</button></div></div>
+      <div id="connection-error" class="notice" role="alert" hidden>Le serveur ne répond plus. Nouvelle tentative automatique…</div>
+      <div class="cards">
+        <article class="panel metric"><span class="eyebrow">ACCÈS SSH</span><div class="value" id="ssh-state">—</div><p id="ssh-detail">Authentification par clé</p><div class="metric-bottom"><span class="dot" id="ssh-dot"></span>OpenSSH</div></article>
+        <article class="panel metric"><span class="eyebrow">CODEX CLI</span><div class="value version" id="codex-version">—</div><p id="codex-auth">Vérification de la connexion</p><div class="metric-bottom"><span id="app-servers">0</span>&nbsp;serveur(s) Codex actif(s)</div></article>
+        <article class="panel metric"><span class="eyebrow">PROCESSEUR</span><div class="value" id="cpu">—</div><p id="cpu-detail">Ressources du conteneur</p><div class="meter"><span id="cpu-bar"></span></div></article>
+        <article class="panel metric"><span class="eyebrow">MÉMOIRE</span><div class="value" id="memory">—</div><p id="memory-detail">Limite du conteneur</p><div class="meter"><span id="memory-bar"></span></div></article>
+      </div>
+      <section class="panel sessions"><div class="section-heading"><h2>Connexions SSH</h2><span class="badge" id="session-count">0 active</span></div><div id="empty" class="empty"><span class="terminal-icon">&gt;_</span><h3>Le calme avant le code.</h3><p>Aucune session SSH authentifiée pour le moment.</p></div><div class="table-wrap" id="session-table" hidden><table><thead><tr><th>Utilisateur</th><th>Origine</th><th>Session</th><th>Durée</th></tr></thead><tbody id="session-rows"></tbody></table></div></section>
+      <section class="panel details"><div><span class="eyebrow">ENVIRONNEMENT</span><strong id="hostname">—</strong><span>Nom du conteneur</span></div><div><span class="eyebrow">DISPONIBILITÉ</span><strong id="uptime">—</strong><span>Depuis le dernier démarrage</span></div><div><span class="eyebrow">ESPACE DE TRAVAIL</span><strong id="disk">—</strong><span id="disk-detail">Espace disponible sur /workspace</span></div></section>
+      <footer><span id="build">Codex Merge</span><span id="updated">Actualisation toutes les 5 secondes</span></footer>
+    </section>
+  </main>
+</body>
+</html>
