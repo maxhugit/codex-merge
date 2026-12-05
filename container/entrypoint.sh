@@ -6,8 +6,12 @@ for value in "$PUID" "$PGID"; do
     echo 'PUID and PGID must be non-root numeric IDs.' >&2; exit 1;
   }
 done
+# Do not let usermod walk or chown the persistent home through its symlink.
+# This also makes replacing an image with an existing /config safe.
+usermod -d /nonexistent codex
 groupmod -o -g "$PGID" codex
 usermod -o -u "$PUID" -g "$PGID" codex
+usermod -d /home/codex codex
 install -d -m 755 /config /run/sshd /etc/ssh/authorized_keys
 install -d -m 700 /config/ssh
 install -d -m 700 -o codex -g codex /config/home /config/home/.codex /config/home/.ssh

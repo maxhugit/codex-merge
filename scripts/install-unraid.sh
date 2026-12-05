@@ -57,7 +57,7 @@ done
 [[ "$health" == healthy ]] || { echo 'Container did not become healthy; inspect its logs.' >&2; exit 1; }
 python3 - "$bind_address" "$template" <<'PY'
 from pathlib import Path
-import json, sys
+import json, re, sys
 import xml.etree.ElementTree as ET
 address, target = sys.argv[1:]
 root = ET.Element('Container', {'version': '2'})
@@ -83,7 +83,11 @@ for name, destination, kind, value in [
                                  'Display': 'always', 'Required': 'true', 'Mask': 'false'}).text = value
 ET.indent(root)
 ET.ElementTree(root).write(target, encoding='utf-8', xml_declaration=True)
-autostart = Path('/boot/config/plugins/dockerMan/autostart.cfg')
+client = Path('/usr/local/emhttp/plugins/dynamix.docker.manager/include/DockerClient.php').read_text()
+match = re.search(r"'autostart-file'\s*=>\s*\"([^\"]+)\"", client)
+if not match:
+    raise SystemExit('Unable to discover the DockerMan autostart file')
+autostart = Path(match.group(1))
 entries = autostart.read_text().splitlines() if autostart.exists() else []
 if not any(line.split() and line.split()[0] == 'codex-merge' for line in entries):
     autostart.write_text('\n'.join(entries + ['codex-merge 0']) + '\n')
@@ -93,7 +97,7 @@ if settings.exists():
     backup = settings.with_suffix('.json.before-codex-merge')
     if not backup.exists():
         backup.write_text(settings.read_text())
-    data.setdefault('containers', {})['codex-merge'] = {'name': 'codex-merge'}
+    data.setdefault('containers', {})['codex-merge'] = {'name': 'codex-merge', 'update': True}
     temporary = settings.with_suffix('.tmp')
     temporary.write_text(json.dumps(data, indent=2))
     temporary.replace(settings)
