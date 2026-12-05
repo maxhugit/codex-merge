@@ -22,7 +22,7 @@ function showStatus(data) {
   text('ssh-state', data.ssh ? 'En ligne' : 'Hors ligne');
   $('ssh-dot').classList.toggle('bad', !data.ssh);
   text('codex-version', data.codex_version.replace(/^codex-cli\s*/, 'v'));
-  text('codex-auth', data.codex_authenticated ? 'Compte connecté' : 'Compte à connecter en SSH');
+  text('codex-auth', data.codex_authenticated === true ? 'Compte connecté' : data.codex_authenticated === false ? 'Compte à connecter en SSH' : 'État du compte indisponible');
   text('app-servers', data.app_servers);
   text('cpu', data.cpu_percent === null ? '—' : `${data.cpu_percent} %`);
   text('cpu-detail', `${data.cpu_cores} cœur(s) disponible(s)`);

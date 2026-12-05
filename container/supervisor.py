@@ -123,8 +123,11 @@ def main():
             if any(child.poll() is not None for child in children):
                 raise RuntimeError('A required service stopped')
             if time.monotonic() >= next_auth:
-                result = command(['gosu', 'codex', 'env', 'HOME=/home/codex', 'codex', 'login', 'status'])
-                authenticated = result.returncode == 0
+                try:
+                    result = command(['gosu', 'codex', 'env', 'HOME=/home/codex', 'codex', 'login', 'status'])
+                    authenticated = result.returncode == 0
+                except (OSError, subprocess.TimeoutExpired):
+                    authenticated = None
                 next_auth = time.monotonic() + 30
             ssh_ok = bool(command(['ss', '-Hltn', '( sport = :22 )']).stdout.strip())
             rows = process_rows()

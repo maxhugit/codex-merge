@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import select
 import subprocess
 import sys
 import tempfile
@@ -25,13 +26,17 @@ def main():
         config, workspace = root / 'config', root / 'workspace'
         config.mkdir(); workspace.mkdir()
         os.chmod(root, 0o755)
+        test_uid = int(os.environ.get('TEST_PUID', str(os.getuid() or 1000)))
+        test_gid = int(os.environ.get('TEST_PGID', str(os.getgid() or 1000)))
+        if os.getuid() == 0:
+            os.chown(workspace, test_uid, test_gid)
         run('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(root / 'client'))
         (config / 'authorized_keys').write_text((root / 'client.pub').read_text())
 
         def start():
             run('docker', 'run', '-d', '--name', name, '--cpus=1', '--memory=512m',
                 '-p', '127.0.0.1::22', '-p', '127.0.0.1::8080',
-                '-e', f'PUID={os.getuid() or 1000}', '-e', f'PGID={os.getgid() or 1000}',
+                '-e', f'PUID={test_uid}', '-e', f'PGID={test_gid}',
                 '-v', f'{config}:/config', '-v', f'{workspace}:/workspace', image)
             web_port = run('docker', 'port', name, '8080/tcp').rsplit(':', 1)[1]
             ssh_port = run('docker', 'port', name, '22/tcp').rsplit(':', 1)[1]
@@ -55,6 +60,23 @@ def main():
                    'codex@127.0.0.1']
             output = run(*ssh, 'codex --version && test "$(id -u)" != 0 && touch /workspace/persistence-test')
             assert 'codex-cli' in output
+            # Exercise the same stdio protocol used by remote desktop clients.
+            engine = subprocess.Popen([*ssh, 'codex app-server'], stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            try:
+                engine.stdin.write(json.dumps({'id': 0, 'method': 'initialize', 'params': {
+                    'clientInfo': {'name': 'codex_merge_smoke', 'version': '1.0.0'}}}) + '\n')
+                engine.stdin.flush()
+                assert select.select([engine.stdout], [], [], 15)[0], 'App-server did not answer over SSH'
+                handshake = json.loads(engine.stdout.readline())
+                assert handshake.get('id') == 0 and 'result' in handshake, 'App-server initialization failed'
+            finally:
+                engine.stdin.close()
+                try:
+                    engine.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    engine.terminate()
+                    engine.wait(timeout=5)
             denied = subprocess.run([*ssh[:-1], 'root@127.0.0.1', 'true'], capture_output=True, timeout=10)
             assert denied.returncode != 0, 'Root SSH must be denied'
             run('docker', 'exec', name, 'test', '!', '-e', '/var/run/docker.sock')
@@ -89,7 +111,7 @@ def main():
             assert run('docker', 'exec', name, 'ssh-keygen', '-lf', '/config/ssh/ssh_host_ed25519_key.pub') == host_key
             assert run('docker', 'exec', name, 'cat', '/config/dashboard.token') == token
             run('docker', 'exec', name, 'test', '-f', '/workspace/persistence-test')
-            print('PASS: SSH, root denial, private dashboard, active connections, resource limits and persistent state.')
+            print('PASS: SSH, Codex app-server handshake, root denial, private dashboard, active connections, resource limits and persistent state.')
         except Exception:
             # Test containers contain only disposable, generated credentials.
             diagnostic = subprocess.run(['docker', 'logs', '--tail', '40', name],

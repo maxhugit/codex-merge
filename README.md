@@ -116,7 +116,7 @@ GitHub Actions runs on main pushes, manually, and daily at **03:23 UTC**:
 1. Resolve the latest stable Codex release from the official npm package.
 2. Run authentication and session-tracking tests.
 3. Rebuild with a fresh base image and fresh Debian packages.
-4. Test actual SSH login, root denial, dashboard authentication, connection
+4. Test actual SSH login, the Codex app-server handshake, root denial, dashboard authentication, connection
    tracking, resource limits and persistence across container replacement.
 5. Publish the exact tested image to `ghcr.io/maxhugit/codex-merge:latest` and
    `codex-VERSION-build-RUN_NUMBER`. Failed builds never replace `latest`.
