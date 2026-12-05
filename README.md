@@ -1,7 +1,7 @@
 # Codex Merge
 
 An always-on home for Codex CLI: connect from the official desktop app over SSH,
-or use an SSH terminal on your phone. A small private dashboard shows service
+pair the ChatGPT mobile app, or use an SSH terminal on your phone. A small private dashboard shows service
 health, authenticated SSH sessions, Codex sign-in state and container resources.
 
 ## What runs
@@ -12,6 +12,7 @@ health, authenticated SSH sessions, Codex sign-in state and container resources.
 - Public-key-only SSH as `codex`; root and password SSH logins are disabled.
 - A separate unprivileged HTTP process. Codex credentials are never sent to it.
 - Persistent `/config` and `/workspace`; no privileged mode or Docker socket.
+- Opt-in ChatGPT Remote supervision; restores access after container replacement.
 
 ## Install on Unraid
 
@@ -81,9 +82,57 @@ tmux new-session -A -s codex
 codex
 ```
 
-SSH terminal sessions and desktop app chats are different interfaces; this
-project does not promise that mobile ChatGPT automatically discovers this host
-or shares a live terminal session with the desktop app.
+### ChatGPT on your phone
+
+Use the same ChatGPT account and workspace on Codex and your phone. With a
+current ChatGPT mobile app, enable Remote and generate a temporary manual code
+from an SSH session as `codex`:
+
+```sh
+codex-mobile enable
+codex-mobile pair
+```
+
+In ChatGPT, open **Codex / Remote → Add connection** and choose manual code
+entry on the scanner screen. Enter `manualPairingCode` before `expiresAt`; run
+`codex-mobile pair` again if it expires. Device pairing is still performed by
+the official Codex service and depends on account/workspace availability. No
+code is stored in this repository, the dashboard, or container logs.
+
+From the Unraid host terminal, use the same commands inside the container:
+
+```sh
+docker exec --user codex -e HOME=/home/codex codex-merge codex-mobile enable
+docker exec --user codex -e HOME=/home/codex codex-merge codex-mobile pair
+```
+
+`codex-mobile status` shows the last relay state. `codex-mobile disable` turns
+off restoration and Remote access without deleting Codex's device pairings.
+Remote access is **off by default** on new installs; there is no public
+app-server port to configure. The dashboard reports relay availability, not
+whether a particular phone is connected.
+
+#### Persistence across updates
+
+The opt-in flag is `/config/home/.codex/codex-merge-mobile.json`. Codex retains
+its login, device identities, pairings and chats in the same persistent Codex
+home. Keep the **entire `/config` mount**, the same `codex` UID/GID, and the same
+account when replacing the container; never delete or recreate that home as
+part of an update. Back it up privately.
+
+The container supervisor starts an unprivileged mobile worker at boot. After
+login it starts the official app-server when needed and restores the relay.
+When a desktop SSH connection already owns the app-server, it enables Remote
+on that existing server without replacing it or interrupting its tasks.
+Temporary failures retry automatically. An update still interrupts active
+connections and work; access resumes after startup, with existing pairings
+provided Codex and the account continue to accept them. A sign-out, revoked
+device, expired/rejected account authorization, incompatible upstream change,
+or loss of `/config` can still require intervention or pairing again.
+
+SSH terminals and mobile/desktop chats are different interfaces; pairing does
+not mirror an interactive terminal session. See the [official CLI Remote
+reference](https://learn.chatgpt.com/docs/cli/reference#codex-remote-control).
 
 ## Status dashboard
 
@@ -114,7 +163,7 @@ requires authentication. Stale collector data makes the health check fail.
 GitHub Actions runs on main pushes, manually, and daily at **00:23 UTC**:
 
 1. Resolve the latest stable Codex release from the official npm package.
-2. Run authentication and session-tracking tests.
+2. Run authentication, mobile opt-in, protocol, and session-tracking tests.
 3. Rebuild with a fresh base image and fresh Debian packages.
 4. Test actual SSH login, the Codex app-server handshake, root denial, dashboard authentication, connection
    tracking, resource limits and persistence across container replacement.

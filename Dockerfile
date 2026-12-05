@@ -9,7 +9,7 @@ LABEL org.opencontainers.image.title="Codex Merge" \
       org.opencontainers.image.created=$BUILD_DATE \
       org.opencontainers.image.licenses="MIT"
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
-      openssh-server python3 tmux git ca-certificates curl tini gosu iproute2 procps \
+      openssh-server python3 python3-websockets tmux git ca-certificates curl tini gosu iproute2 procps \
     && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* \
     && groupadd --gid 1100 codex \
     && useradd --uid 1100 --gid codex --home-dir /home/codex --shell /bin/bash codex \
@@ -22,6 +22,7 @@ RUN test -n "$CODEX_VERSION" && \
     codex --version
 COPY container/ /opt/codex-merge/
 RUN chmod 755 /opt/codex-merge/entrypoint.sh && \
+    install -m 755 /opt/codex-merge/codex-mobile /usr/local/bin/codex-mobile && \
     cp /opt/codex-merge/sshd_config /etc/ssh/sshd_config && \
     printf 'export PATH=/usr/local/bin:$PATH\ncd /workspace\n' > /etc/profile.d/codex-merge.sh && \
     printf '{"codex":"%s","revision":"%s","built_at":"%s"}\n' \

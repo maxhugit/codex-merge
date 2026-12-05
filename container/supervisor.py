@@ -113,12 +113,28 @@ def write_status(status):
     temporary.replace(target)
 
 
+def mobile_status(path=Path('/config/home/.codex/codex-merge-mobile-status.json')):
+    try:
+        value = json.loads(path.read_text())
+        if not isinstance(value, dict):
+            return None
+        states = {'connected', 'connecting', 'disabled', 'disconnected', 'errored', 'error'}
+        return {'enabled': value.get('enabled') is True,
+                'connected': value.get('connected') is True,
+                'state': value.get('state') if value.get('state') in states else 'error',
+                'updated_at': value.get('updated_at') if type(value.get('updated_at')) in (int, float) else 0}
+    except (OSError, ValueError, TypeError):
+        return None
+
+
 def main():
     started = time.monotonic()
     account = pwd.getpwnam('merge-status')
     children = [subprocess.Popen(['/usr/sbin/sshd', '-D', '-e']),
                 subprocess.Popen(['python3', '/opt/codex-merge/dashboard.py'],
-                                 user=account.pw_uid, group=account.pw_gid, extra_groups=[])]
+                                 user=account.pw_uid, group=account.pw_gid, extra_groups=[]),
+                subprocess.Popen(['gosu', 'codex', 'env', 'HOME=/home/codex',
+                                  'codex-mobile', 'service'])]
     stopping = False
 
     def stop(*_):
@@ -160,6 +176,7 @@ def main():
                       'hostname': socket.gethostname(), 'uptime': int(time.monotonic() - started),
                       'updated_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                       'build': build, 'sessions': ssh_sessions(rows, sockets, environment_peers), **metrics.sample()}
+            status['mobile'] = mobile_status()
             write_status(status)
             for _ in range(10):
                 if stopping:

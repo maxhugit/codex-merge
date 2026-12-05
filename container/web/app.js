@@ -24,6 +24,10 @@ function showStatus(data) {
   text('codex-version', data.codex_version.replace(/^codex-cli\s*/, 'v'));
   text('codex-auth', data.codex_authenticated === true ? 'Compte connecté' : data.codex_authenticated === false ? 'Compte à connecter en SSH' : 'État du compte indisponible');
   text('app-servers', data.app_servers);
+  const mobile = data.mobile;
+  const mobileFresh = mobile && Date.now() / 1000 - mobile.updated_at < 90;
+  text('mobile-state', !mobileFresh ? 'État indisponible' : !mobile.enabled ? 'Désactivé' : mobile.connected ? 'En ligne' : 'Reconnexion');
+  text('mobile-detail', mobileFresh && mobile.enabled ? 'Reprise automatique après redémarrage' : 'Activation et association depuis SSH');
   text('cpu', data.cpu_percent === null ? '—' : `${data.cpu_percent} %`);
   text('cpu-detail', `${data.cpu_cores} cœur(s) disponible(s)`);
   $('cpu-bar').style.width = `${data.cpu_percent || 0}%`;

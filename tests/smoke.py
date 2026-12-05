@@ -60,6 +60,14 @@ def main():
                    'codex@127.0.0.1']
             output = run(*ssh, 'codex --version && test "$(id -u)" != 0 && touch /workspace/persistence-test')
             assert 'codex-cli' in output
+            mobile_status = json.loads(run(*ssh, 'codex-mobile status'))
+            assert mobile_status['enabled'] is False, 'Mobile access must be opt-in'
+            # Run the real Unix-WebSocket protocol tests with the dependency
+            # shipped in the image; no account or external relay is used.
+            run('docker', 'cp', str(Path(__file__).with_name('test_mobile.py')),
+                name + ':/tmp/test_mobile.py')
+            run('docker', 'exec', '-e', 'CODEX_MERGE_CONTAINER_DIR=/opt/codex-merge',
+                name, 'python3', '/tmp/test_mobile.py', '-v')
             # Exercise the same stdio protocol used by remote desktop clients.
             engine = subprocess.Popen([*ssh, 'codex app-server'], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -108,11 +116,14 @@ def main():
             run('docker', 'stop', '-t', '10', name)
             process.wait(timeout=10); process = None
             run('docker', 'rm', name)
-            start()
+            url, ssh_port = start()
+            ssh[4] = ssh_port
             assert run('docker', 'exec', name, 'ssh-keygen', '-lf', '/config/ssh/ssh_host_ed25519_key.pub') == host_key
             assert run('docker', 'exec', name, 'cat', '/config/dashboard.token') == token
             run('docker', 'exec', name, 'test', '-f', '/workspace/persistence-test')
-            print('PASS: SSH, Codex app-server handshake, root denial, private dashboard, active connections, resource limits and persistent state.')
+            mobile_status = json.loads(run(*ssh, 'codex-mobile status'))
+            assert mobile_status['enabled'] is False
+            print('PASS: SSH, Codex app-server handshake, mobile opt-in/protocol/privacy, root denial, private dashboard, active connections, resource limits and persistent state.')
         except Exception:
             # Test containers contain only disposable, generated credentials.
             diagnostic = subprocess.run(['docker', 'logs', '--tail', '40', name],

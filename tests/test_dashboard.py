@@ -97,6 +97,19 @@ class DashboardTest(unittest.TestCase):
         sessions = supervisor.ssh_sessions(rows, sockets, {'12': '192.0.2.10:42300'})
         self.assertEqual(sessions[0]['remote'], '192.0.2.10:42300')
 
+    def test_mobile_status_rejects_malformed_and_private_fields(self):
+        path = dashboard.RUNTIME / 'mobile.json'
+        for value in ([], 'private', {'state': []}):
+            path.write_text(json.dumps(value))
+            self.assertIsNone(supervisor.mobile_status(path))
+        path.write_text(json.dumps({'enabled': True, 'connected': True,
+                                   'state': 'PRIVATE-TOKEN', 'updated_at': 123,
+                                   'manualPairingCode': 'PRIVATE-CODE'}))
+        result = supervisor.mobile_status(path)
+        self.assertTrue(result['connected'])
+        self.assertEqual(result['state'], 'error')
+        self.assertNotIn('PRIVATE', json.dumps(result))
+
 
 if __name__ == '__main__':
     unittest.main()
