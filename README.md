@@ -111,7 +111,7 @@ requires authentication. Stale collector data makes the health check fail.
 
 ## Automated image updates
 
-GitHub Actions runs on main pushes, manually, and daily at **03:23 UTC**:
+GitHub Actions runs on main pushes, manually, and daily at **00:23 UTC**:
 
 1. Resolve the latest stable Codex release from the official npm package.
 2. Run authentication and session-tracking tests.

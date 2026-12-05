@@ -2,3 +2,10 @@
 !Dockerfile
 !container/
 !container/**
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.key
+**/*.pem
+**/id_*
+**/auth.json
