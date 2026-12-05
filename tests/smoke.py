@@ -90,6 +90,12 @@ def main():
             assert run('docker', 'exec', name, 'cat', '/config/dashboard.token') == token
             run('docker', 'exec', name, 'test', '-f', '/workspace/persistence-test')
             print('PASS: SSH, root denial, private dashboard, active connections, resource limits and persistent state.')
+        except Exception:
+            # Test containers contain only disposable, generated credentials.
+            diagnostic = subprocess.run(['docker', 'logs', '--tail', '40', name],
+                                        capture_output=True, text=True, timeout=10)
+            print(diagnostic.stdout + diagnostic.stderr, file=sys.stderr)
+            raise
         finally:
             if process is not None:
                 process.terminate()
