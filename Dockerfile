@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim
+FROM node:25-bookworm-slim
 ARG CODEX_VERSION
 ARG BUILD_DATE=unknown
 ARG VCS_REF=development
